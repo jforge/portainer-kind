@@ -33,7 +33,7 @@ log "applying $MANIFEST"
 kubectl --context "$KCTX" apply -f "$MANIFEST" >/dev/null
 # The vendored manifest stays unchanged. The agent gets AGENT_SECRET from a Secret.
 kubectl --context "$KCTX" -n portainer create secret generic portainer-agent-secret \
-  --from-literal="AGENT_SECRET=$AGENT_SECRET" --dry-run=client -o yaml | kubectl --context "$KCTX" apply -f - >/dev/null
+  --from-env-file=<(grep '^AGENT_SECRET=' "$SECRETS_ENV") --dry-run=client -o yaml | kubectl --context "$KCTX" apply -f - >/dev/null
 kubectl --context "$KCTX" -n portainer set env deploy/portainer-agent --from=secret/portainer-agent-secret >/dev/null
 kubectl --context "$KCTX" -n portainer rollout status deploy/portainer-agent --timeout=300s
 
@@ -43,7 +43,8 @@ if [ ! -f "$ADMIN_PASSWORD_FILE" ]; then
   mkdir -p "$(dirname "$ADMIN_PASSWORD_FILE")"
   (umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(18))' > "$ADMIN_PASSWORD_FILE")
 fi
-[ "$(tr -d '\n' < "$ADMIN_PASSWORD_FILE" | wc -c)" -ge 12 ] || die "The password in $ADMIN_PASSWORD_FILE must have at least 12 characters."
+# Only for a new admin. A restored admin (from the old Portainer) may have a shorter password.
+[ -n "$RESTORE" ] || [ "$(tr -d '\n' < "$ADMIN_PASSWORD_FILE" | wc -c)" -ge 12 ] || die "The password in $ADMIN_PASSWORD_FILE must have at least 12 characters."
 
 # 4. Portainer server
 log "starting Portainer $PORTAINER_VERSION"
@@ -54,7 +55,8 @@ wait_api
 # setup_call URL CURL_ARGS...: POST with the setup token. Sets CODE and BODY.
 setup_call() {
   local url=$1; shift
-  BODY=$(curl -sk -w '\n%{http_code}' -X POST "$url" -H "X-Setup-Token: $PORTAINER_SETUP_TOKEN" "$@")
+  BODY=$(curl -sk -w '\n%{http_code}' -X POST "$url" -H @<(printf 'X-Setup-Token: %s\n' "$PORTAINER_SETUP_TOKEN") "$@") \
+    || die "Portainer API not reachable at $API"
   CODE=${BODY##*$'\n'}
   BODY=${BODY%$'\n'*}
 }
@@ -71,7 +73,7 @@ else
     wait_api
   fi
   if [ -n "$RESTORE" ]; then
-    setup_call "$API/restore" -F "file=@$RESTORE" --form-string "password=${BACKUP_PASSWORD:-}"
+    setup_call "$API/restore" -F "file=@$RESTORE" -F "password=<"<(printf '%s' "${BACKUP_PASSWORD:-}")
     log "restore: HTTP $CODE $BODY"
     [ "$CODE" = 200 ] || die "restore refused: wrong BACKUP_PASSWORD, bad file, or the 5-minute setup window. See: docker compose logs portainer"
     log "backup restored. Waiting for Portainer to restart."

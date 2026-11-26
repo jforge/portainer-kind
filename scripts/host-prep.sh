@@ -10,7 +10,9 @@ KUBECTL_VERSION=v1.37.3
 . /etc/os-release
 case "$ID" in debian|ubuntu) ;; *) echo "Only Debian and Ubuntu are supported (found: $ID)." >&2; exit 1 ;; esac
 ARCH=$(dpkg --print-architecture)
-grep -qw avx2 /proc/cpuinfo || echo "WARNING: this CPU has no AVX2. Debian and Ubuntu work. Enterprise Linux 10 would not."
+WARNINGS=()
+warn() { echo "WARNING: $*"; WARNINGS+=("$*"); }
+grep -qw avx2 /proc/cpuinfo || warn "this CPU has no AVX2. Debian and Ubuntu work. Enterprise Linux 10 would not."
 
 echo "==> base packages"
 apt-get update -q
@@ -46,10 +48,15 @@ cat > /etc/sysctl.d/99-kind.conf <<'EOF'
 fs.inotify.max_user_watches = 524288
 fs.inotify.max_user_instances = 512
 EOF
-sysctl -q --system || echo "WARNING: sysctl --system failed. The limits apply after the next reboot."
+sysctl -q --system || warn "sysctl --system failed. The limits apply after the next reboot."
 
 echo "==> Docker Engine (official Docker repository)"
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
+  if dpkg -s docker.io >/dev/null 2>&1; then
+    # Installing docker-ce would remove docker.io and containerd and stop all running containers.
+    echo "The distribution package docker.io is installed. Remove it first (see README, section 3), then run this script again." >&2
+    exit 1
+  fi
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
   chmod a+r /etc/apt/keyrings/docker.asc
@@ -64,13 +71,18 @@ if [ ! -f /etc/docker/daemon.json ]; then
   printf '{\n  "log-driver": "json-file",\n  "log-opts": { "max-size": "50m", "max-file": "3" }\n}\n' > /etc/docker/daemon.json
   systemctl restart docker 2>/dev/null || true
 fi
-systemctl enable --now docker || echo "WARNING: could not enable or start the Docker service. Check: systemctl status docker"
+systemctl enable --now docker || warn "could not enable or start the Docker service. scripts/up.sh fails while Docker is not running. Check: systemctl status docker"
 if [ -n "${SUDO_USER:-}" ] && ! id -nG "$SUDO_USER" | grep -qw docker; then
   usermod -aG docker "$SUDO_USER"
   echo "    $SUDO_USER was added to the group 'docker'. Log out and log in again."
 fi
 
-echo "==> done"
 docker --version || true
 kind version
 kubectl version --client
+if [ ${#WARNINGS[@]} -eq 0 ]; then
+  echo "==> done"
+else
+  echo "==> done, with ${#WARNINGS[@]} warnings:"
+  printf '    - %s\n' "${WARNINGS[@]}"
+fi

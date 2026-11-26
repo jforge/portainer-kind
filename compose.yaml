@@ -9,7 +9,8 @@ services:
     # PORTAINER_SETUP_TOKEN and AGENT_SECRET. scripts/up.sh creates this file.
     env_file: secrets/portainer.env
     ports:
-      - "${PORTAINER_HTTPS_PORT:-9443}:9443"
+      # PORTAINER_BIND: host IP to listen on. Set the LAN IP of the host to limit access.
+      - "${PORTAINER_BIND:-0.0.0.0}:${PORTAINER_HTTPS_PORT:-9443}:9443"
     volumes:
       - portainer_data:/data
       - /var/run/docker.sock:/var/run/docker.sock

@@ -101,17 +101,29 @@ Software (`scripts/host-prep.sh` installs all of it):
    ```
    cd ~/portainer-kind
    ```
-3. Install Docker, kind and kubectl, and set the inotify limits:
+3. Check if the distribution package `docker.io` is installed:
+   ```
+   dpkg -s docker.io
+   ```
+   - If the answer is "is not installed", go to step 4.
+   - If it is installed, remove it first: `sudo apt-get remove docker.io`.
+   - Warning: apt also removes `containerd`. All running containers on this host stop.
+   - `scripts/host-prep.sh` stops with an error while `docker.io` is installed.
+4. Install Docker, kind and kubectl, and set the inotify limits:
    ```
    sudo scripts/host-prep.sh
    ```
-4. Log out and log in again. Now your user is in the group `docker`.
-5. Create your settings file:
+   - At the end, the script prints `done` and a list of warnings, if there are any.
+   - If Docker is not running, `scripts/up.sh` fails. Fix this first.
+5. Log out and log in again. Now your user is in the group `docker`.
+   - From now on, run all scripts **without** `sudo`.
+   - Never run `scripts/up.sh` or `scripts/down.sh` with `sudo`. The files in `secrets/` would belong to root.
+6. Create your settings file:
    ```
    cp .env.example .env
    ```
-6. Edit `.env` if you need a different port or cluster name.
-7. Optional: set your own admin password.
+7. Edit `.env` if you need a different port or cluster name.
+8. Optional: set your own admin password.
    - One line, at least 12 characters.
    - If you skip this step, `scripts/up.sh` creates a random password.
    - Commands:
@@ -121,21 +133,20 @@ Software (`scripts/host-prep.sh` installs all of it):
      (umask 077; printf '%s\n' '<your-password>' > secrets/admin-password)
      chmod 600 secrets/admin-password
      ```
-8. If you migrate from the old Portainer, read [section 6](#6-migration-from-the-old-portainer-on-19216810022) now.
-9. Start everything:
+9. If you migrate from the old Portainer, read [section 6](#6-migration-from-the-old-portainer-on-19216810022) now.
+10. Start everything:
    ```
    scripts/up.sh
    ```
    The first start takes 3 to 6 minutes. It downloads the images and creates the cluster.
-10. Run the smoke test:
+11. Run the smoke test:
     ```
     tests/smoke.sh
     ```
     Expected result: two `PASS` lines.
-11. Open `https://<host>:9443` in a browser.
+12. Open `https://<host>:9443` in a browser.
     - The browser shows a warning, because the certificate is self-signed. Accept it.
     - User: `admin`. Password: `cat secrets/admin-password`.
-12. Do the reboot check in [section 8](#8-host-reboot) once.
 13. Use kubectl with the cluster:
     ```
     export KUBECONFIG=$PWD/.kubeconfig
@@ -143,13 +154,26 @@ Software (`scripts/host-prep.sh` installs all of it):
     ```
     - The scripts write the cluster credentials to `.kubeconfig` in the repo folder.
     - See [Get a kubeconfig for kubectl](#get-a-kubeconfig-for-kubectl).
-14. Optional: allow port 9443 only from your local network. Example with ufw:
-    ```
-    sudo ufw allow from 192.168.10.0/24 to any port 9443 proto tcp
-    ```
-    - Change the network to your LAN.
-    - If you changed `PORTAINER_HTTPS_PORT`, use that port.
-    - Docker can publish ports past ufw rules. Check from another network that the port is closed.
+14. Optional: limit access to the Portainer port. See [Limit access to the UI port](#limit-access-to-the-ui-port).
+15. Reboot the host once and check that everything comes back. See [section 8](#8-host-reboot).
+
+### Limit access to the UI port
+
+`ufw` alone does not protect the Portainer port. Docker writes its own iptables rules for published ports, and they bypass ufw.
+
+Use one of these two ways:
+
+- **Way 1 (simple): listen on the LAN address only.**
+  1. Set the LAN IP of the host in `.env`, for example `PORTAINER_BIND=192.168.10.30`.
+  2. Run `scripts/up.sh`. Portainer is then not reachable on other interfaces (for example a public or VPN interface).
+- **Way 2: a DOCKER-USER iptables rule.** Docker checks this chain before its own rules. Example: allow only the LAN `192.168.10.0/24` on port 9443:
+  ```
+  sudo iptables -I DOCKER-USER -p tcp -m conntrack --ctorigdstport 9443 ! -s 192.168.10.0/24 -j DROP
+  ```
+  - Change the network and the port to your values.
+  - This rule is lost after a reboot. Use `iptables-persistent` to keep it.
+
+Check from another machine that the port is closed or open as you expect.
 
 ## 4. Daily operation
 
@@ -251,7 +275,7 @@ A restore works only on a **new, empty** Portainer, during its first setup.
    ```
    scripts/down.sh --purge
    ```
-2. Write the admin password **from the backup** into `secrets/admin-password`.
+2. Write the admin password **from the backup** into `secrets/admin-password`. The 12-character rule does not apply here.
 3. If the admin user in the backup is not `admin`, set `ADMIN_USER=<name>` in `.env`.
 4. Restore:
    ```
@@ -286,10 +310,13 @@ Move those separately, if you need them.
 3. Copy the file to the new host, for example to `backups/old-22.tar.gz`.
 4. Do the steps in [Restore](#restore) with this file. Use the admin password of the **old** Portainer.
 5. Log in to the new Portainer.
-6. Clean up old environments from `192.168.10.22`:
-   - Old environments that point to the old host (for example its local Docker or old agents) are now offline.
-   - Remove them in **Environments**, or change their URL.
-   - `scripts/up.sh` adds `local` and the `CLUSTER_NAME` environment if they are missing.
+6. Clean up after the restore:
+   - The old local environment (URL `unix:///var/run/docker.sock`) now shows the Docker of the **new** host, not of `192.168.10.22`.
+   - Old stacks from `192.168.10.22` are listed, but they have no containers here. Deploy them again, or remove them.
+   - `scripts/up.sh` adds an environment named `local` if no environment has this name. If the old local environment had another name (for example `primary`), you now have two environments for the same Docker. Remove the duplicate `local`.
+   - Old environments that point to other hosts or old agents may be offline. Remove them in **Environments**, or change their URL.
+   - `scripts/up.sh` also adds the `CLUSTER_NAME` environment if it is missing.
+   - Containers, volumes and workloads on `192.168.10.22` are not in the backup. Move them separately, if you need them.
 7. Stop the old Portainer only after the new one works.
 
 ### Option B: fresh start
@@ -328,13 +355,15 @@ What happens after a reboot:
 - The cluster is usually ready after 1 to 3 minutes.
 - If a node container did not start, `scripts/up.sh` starts it again.
 
+Risk: kind clusters with more than one node do not always survive a reboot. The node containers can get new IP addresses. See [kind issue 1685](https://github.com/kubernetes-sigs/kind/issues/1685).
+
 Reboot check (run once on the Linux host, after the first setup):
 
-1. Restart Docker. This is the same as a reboot for the containers:
+1. Reboot the host:
    ```
-   sudo systemctl restart docker
+   sudo reboot
    ```
-2. Wait 2 minutes.
+2. Log in again and wait 2 minutes. Go to the repo folder.
 3. Check the state:
    ```
    scripts/status.sh
@@ -344,7 +373,14 @@ Reboot check (run once on the Linux host, after the first setup):
    - All nodes of `kind/cluster.yaml` are `Ready` (2 nodes by default).
    - The environment with your `CLUSTER_NAME` has `Status=1`.
    - `tests/smoke.sh` prints two `PASS` lines.
-5. If it fails, run `scripts/up.sh` and check again. Tell the team about the failure.
+5. If it fails, run `scripts/up.sh` and check again.
+6. If it still fails, create the cluster again. The Portainer data stays:
+   ```
+   scripts/down.sh
+   scripts/up.sh
+   ```
+   - This deletes the workloads in the cluster.
+   - Tell the team about the failure.
 
 ## 9. Troubleshooting
 
@@ -371,6 +407,7 @@ kubectl -n portainer logs deploy/portainer-agent
 
 ## 10. Security notes
 
+- **UI port.** By default Portainer listens on all interfaces. ufw does not filter Docker ports. See [Limit access to the UI port](#limit-access-to-the-ui-port).
 - **Self-signed certificate.** Portainer creates its own TLS certificate. Browsers show a warning. This setup does not manage certificates.
 - **Docker socket = root on the host.** Portainer has the Docker socket (`/var/run/docker.sock`). Every Portainer user who can use the environment `local` has root access to the host. Give `local` only to administrators.
 - **Users of `local` can stop the cluster.** The kind nodes are containers on the host Docker. A user of `local` can stop or delete them.

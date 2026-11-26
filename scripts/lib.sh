@@ -31,7 +31,6 @@ if [ ! -f "$SECRETS_ENV" ]; then
   (umask 077; mkdir -p secrets; python3 -c 'import secrets; print("PORTAINER_SETUP_TOKEN=" + secrets.token_hex(32)); print("AGENT_SECRET=" + secrets.token_hex(32))' > "$SECRETS_ENV")
 fi
 PORTAINER_SETUP_TOKEN=$(sed -n 's/^PORTAINER_SETUP_TOKEN=//p' "$SECRETS_ENV")
-AGENT_SECRET=$(sed -n 's/^AGENT_SECRET=//p' "$SECRETS_ENV")
 
 log() { printf '==> %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -41,7 +40,8 @@ for cmd in curl python3 docker kind kubectl; do
 done
 
 # py EXPR [ARGS...]: read JSON from stdin as 'd', extra arguments as list 'a', print the value of EXPR.
-py() { python3 -c 'import json,sys; d=json.loads(sys.stdin.read() or "null"); a=sys.argv[2:]; r=eval(sys.argv[1]); print("" if r is None else r)' "$@"; }
+# Empty input (for example after a failed curl) prints nothing, so only the error of the caller shows.
+py() { python3 -c 'import json,sys; t=sys.stdin.read(); t or sys.exit(0); d=json.loads(t); a=sys.argv[2:]; r=eval(sys.argv[1]); print("" if r is None else r)' "$@"; }
 
 # HTTP status code of a request. -k: Portainer uses a self-signed certificate.
 http_code() { curl -sk -o /dev/null -w '%{http_code}' "$@"; }
@@ -61,11 +61,12 @@ auth_body() {
 
 login() {
   [ -f "$ADMIN_PASSWORD_FILE" ] || die "Password file $ADMIN_PASSWORD_FILE is missing."
-  JWT=$(auth_body | curl -sk -X POST "$API/auth" -H 'Content-Type: application/json' -d @- | py 'd.get("jwt")')
+  JWT=$(auth_body | { curl -sk -X POST "$API/auth" -H 'Content-Type: application/json' -d @- || die "Portainer API not reachable at $API"; } | py 'd.get("jwt")')
   [ -n "$JWT" ] || die "Login as $ADMIN_USER failed. Check $ADMIN_PASSWORD_FILE."
 }
 
-api() { curl -sk -H "Authorization: Bearer $JWT" "$@"; }
+# Secrets go to curl through /dev/fd (process substitution), never on the command line.
+api() { curl -sk -H @<(printf 'Authorization: Bearer %s\n' "$JWT") "$@" || die "Portainer API not reachable at $API"; }
 
 # endpoint_id NAME: id of the Portainer environment with this exact name, or empty.
 endpoint_id() {

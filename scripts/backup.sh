@@ -7,7 +7,8 @@ login
 umask 077  # backups contain secrets (for example registry passwords)
 mkdir -p backups
 out="backups/portainer-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
-body=$(python3 -c 'import json,sys; print(json.dumps({"password": sys.argv[1]}))' "${BACKUP_PASSWORD:-}")
-code=$(api -o "$out" -w '%{http_code}' -X POST "$API/backup" -H 'Content-Type: application/json' -d "$body")
+export BACKUP_PASSWORD=${BACKUP_PASSWORD:-}
+code=$(api -o "$out" -w '%{http_code}' -X POST "$API/backup" -H 'Content-Type: application/json' \
+  -d @<(python3 -c 'import json,os; print(json.dumps({"password": os.environ["BACKUP_PASSWORD"]}))'))
 [ "$code" = 200 ] || { rm -f "$out"; die "backup failed (HTTP $code)"; }
 log "backup written: $out"
