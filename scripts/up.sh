@@ -102,4 +102,4 @@ if [ -z "$(endpoint_id "$CLUSTER_NAME")" ]; then
   [ -n "$(endpoint_id "$CLUSTER_NAME")" ] || die "Could not register environment $CLUSTER_NAME."
 fi
 
-log "ready: https://localhost:${PORTAINER_HTTPS_PORT}  (user: $ADMIN_USER, password: $ADMIN_PASSWORD_FILE)"
+log "ready: ${API%/api}  (user: $ADMIN_USER, password: $ADMIN_PASSWORD_FILE)"

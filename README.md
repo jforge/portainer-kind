@@ -135,10 +135,10 @@ Software (`scripts/host-prep.sh` installs all of it):
      ```
 9. If you migrate from the old Portainer, read [section 6](#6-migration-from-the-old-portainer-on-19216810022) now.
 10. Start everything:
-   ```
-   scripts/up.sh
-   ```
-   The first start takes 3 to 6 minutes. It downloads the images and creates the cluster.
+    ```
+    scripts/up.sh
+    ```
+    The first start takes 3 to 6 minutes. It downloads the images and creates the cluster.
 11. Run the smoke test:
     ```
     tests/smoke.sh
@@ -164,7 +164,7 @@ Software (`scripts/host-prep.sh` installs all of it):
 Use one of these two ways:
 
 - **Way 1 (simple): listen on the LAN address only.**
-  1. Set the LAN IP of the host in `.env`, for example `PORTAINER_BIND=192.168.10.30`.
+  1. Set the LAN IP of the host in `.env`, for example `PORTAINER_BIND=192.168.10.30`. The scripts then use this address too.
   2. Run `scripts/up.sh`. Portainer is then not reachable on other interfaces (for example a public or VPN interface).
 - **Way 2: a DOCKER-USER iptables rule.** Docker checks this chain before its own rules. Example: allow only the LAN `192.168.10.0/24` on port 9443:
   ```

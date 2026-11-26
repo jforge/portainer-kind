@@ -51,12 +51,12 @@ EOF
 sysctl -q --system || warn "sysctl --system failed. The limits apply after the next reboot."
 
 echo "==> Docker Engine (official Docker repository)"
+if dpkg -s docker.io >/dev/null 2>&1; then
+  # docker-ce would remove docker.io and containerd and stop all running containers.
+  echo "The distribution package docker.io is installed. Remove it first (see README, section 3), then run this script again." >&2
+  exit 1
+fi
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
-  if dpkg -s docker.io >/dev/null 2>&1; then
-    # Installing docker-ce would remove docker.io and containerd and stop all running containers.
-    echo "The distribution package docker.io is installed. Remove it first (see README, section 3), then run this script again." >&2
-    exit 1
-  fi
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
   chmod a+r /etc/apt/keyrings/docker.asc

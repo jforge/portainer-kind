@@ -18,7 +18,10 @@ done < .env
 PORTAINER_HTTPS_PORT=${PORTAINER_HTTPS_PORT:-9443}
 ADMIN_PASSWORD_FILE=${ADMIN_PASSWORD_FILE:-secrets/admin-password}
 ADMIN_USER=${ADMIN_USER:-admin}
-API="https://localhost:${PORTAINER_HTTPS_PORT}/api"
+# Talk to the address Portainer listens on. 0.0.0.0 means "all addresses", so localhost works.
+API_HOST=${PORTAINER_BIND:-0.0.0.0}
+[ "$API_HOST" != 0.0.0.0 ] || API_HOST=localhost
+API="https://${API_HOST}:${PORTAINER_HTTPS_PORT}/api"
 # kind writes the cluster credentials here, not into ~/.kube/config. Other clusters stay untouched.
 export KUBECONFIG="$ROOT/.kubeconfig"
 KCTX="kind-${CLUSTER_NAME}"
