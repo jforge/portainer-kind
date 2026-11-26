@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Start everything. Safe to run again: each step is skipped when it is already done.
+# Usage: scripts/up.sh [--restore BACKUP_FILE]
+#   --restore: restore a Portainer backup into a NEW (empty) Portainer instead of creating the admin user.
+#              Set BACKUP_PASSWORD if the backup has a password.
+#              Write the admin password of the backup into ADMIN_PASSWORD_FILE first.
+. "$(dirname "$0")/lib.sh"
+
+RESTORE=""
+if [ "${1:-}" = "--restore" ]; then
+  RESTORE=${2:?--restore needs a backup file}
+  [ -f "$RESTORE" ] || die "Backup file $RESTORE not found."
+  [ -f "$ADMIN_PASSWORD_FILE" ] || die "Write the admin password of the backup into $ADMIN_PASSWORD_FILE first."
+fi
+
+MANIFEST="k8s/portainer-agent-${PORTAINER_VERSION}-nodeport.yaml"
+[ -f "$MANIFEST" ] || die "$MANIFEST is missing. The agent must match PORTAINER_VERSION. See README, section 'Update Portainer'."
+
+# 1. kind cluster
+if kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
+  log "kind cluster $CLUSTER_NAME exists"
+  stopped=$(docker ps -aq --filter "label=io.x-k8s.kind.cluster=$CLUSTER_NAME" --filter status=exited)
+  # shellcheck disable=SC2086
+  [ -z "$stopped" ] || { log "starting stopped kind nodes"; docker start $stopped >/dev/null; }
+  kind export kubeconfig --name "$CLUSTER_NAME" >/dev/null
+else
+  log "creating kind cluster $CLUSTER_NAME"
+  kind create cluster --name "$CLUSTER_NAME" --image "$KIND_NODE_IMAGE" --config kind/cluster.yaml --wait 180s
+fi
+
+# 2. Portainer agent in the cluster
+log "applying $MANIFEST"
+kubectl --context "$KCTX" apply -f "$MANIFEST" >/dev/null
+# The vendored manifest stays unchanged. The agent gets AGENT_SECRET from a Secret.
+kubectl --context "$KCTX" -n portainer create secret generic portainer-agent-secret \
+  --from-literal="AGENT_SECRET=$AGENT_SECRET" --dry-run=client -o yaml | kubectl --context "$KCTX" apply -f - >/dev/null
+kubectl --context "$KCTX" -n portainer set env deploy/portainer-agent --from=secret/portainer-agent-secret >/dev/null
+kubectl --context "$KCTX" -n portainer rollout status deploy/portainer-agent --timeout=300s
+
+# 3. Admin password file
+if [ ! -f "$ADMIN_PASSWORD_FILE" ]; then
+  log "creating random admin password in $ADMIN_PASSWORD_FILE"
+  mkdir -p "$(dirname "$ADMIN_PASSWORD_FILE")"
+  (umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(18))' > "$ADMIN_PASSWORD_FILE")
+fi
+[ "$(tr -d '\n' < "$ADMIN_PASSWORD_FILE" | wc -c)" -ge 12 ] || die "The password in $ADMIN_PASSWORD_FILE must have at least 12 characters."
+
+# 4. Portainer server
+log "starting Portainer $PORTAINER_VERSION"
+docker compose up -d
+wait_api
+
+# 5. Admin user (or restore). 204 = admin exists, 404 = new instance.
+init_admin() {
+  [ "$(auth_body | http_code -X POST "$API/users/admin/init" -H "X-Setup-Token: $PORTAINER_SETUP_TOKEN" -H 'Content-Type: application/json' -d @-)" = 200 ]
+}
+restore_backup() {
+  [ "$(http_code -X POST "$API/restore" -H "X-Setup-Token: $PORTAINER_SETUP_TOKEN" -F "file=@$RESTORE" --form-string "password=${BACKUP_PASSWORD:-}")" = 200 ]
+}
+if [ "$(http_code "$API/users/admin/check")" = 204 ]; then
+  [ -z "$RESTORE" ] || die "Portainer already has data. Restore needs an empty volume: run scripts/down.sh --purge first."
+  log "admin user exists"
+else
+  if [ -n "$RESTORE" ]; then step=restore_backup; else step=init_admin; fi
+  if ! $step; then
+    # A new Portainer refuses the first setup 5 minutes after start. A restart opens the window again.
+    log "first setup refused (5-minute timeout?). Restarting Portainer and trying again."
+    docker compose restart portainer >/dev/null
+    wait_api
+    $step || die "$step failed. See: docker compose logs portainer"
+  fi
+  if [ -n "$RESTORE" ]; then
+    log "backup restored. Waiting for Portainer to restart."
+    sleep 10
+    wait_api
+  else
+    log "admin user '$ADMIN_USER' created"
+  fi
+fi
+login
+
+# 6. Environments: host Docker ("local") and the kind cluster
+if [ -z "$(endpoint_id local)" ]; then
+  log "registering host Docker as environment 'local'"
+  api -X POST "$API/endpoints" --form-string Name=local --form-string EndpointCreationType=1 >/dev/null
+fi
+if [ -z "$(endpoint_id "$CLUSTER_NAME")" ]; then
+  log "registering kind cluster as environment '$CLUSTER_NAME'"
+  api -X POST "$API/endpoints" \
+    --form-string "Name=$CLUSTER_NAME" \
+    --form-string EndpointCreationType=2 \
+    --form-string "URL=tcp://${CLUSTER_NAME}-control-plane:30778" \
+    --form-string TLS=true --form-string TLSSkipVerify=true --form-string TLSSkipClientVerify=true >/dev/null
+  [ -n "$(endpoint_id "$CLUSTER_NAME")" ] || die "Could not register environment $CLUSTER_NAME."
+fi
+
+log "ready: https://localhost:${PORTAINER_HTTPS_PORT}  (user: $ADMIN_USER, password: $ADMIN_PASSWORD_FILE)"

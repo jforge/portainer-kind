@@ -1,0 +1,20 @@
+# kind cluster for test workloads: 1 control-plane node and 2 worker nodes.
+# The cluster name and the node image come from .env (scripts/up.sh passes them).
+#
+# Sizing for a host with 2 CPUs and 64 GB RAM:
+# - Each node is a Docker container. The nodes share the 2 CPUs. There are no CPU limits.
+# - The control plane (API server, etcd) uses most CPU when idle, about 0.3 to 0.5 CPU.
+# - An idle node uses about 0.5 to 1 GB RAM. RAM is not the limit on this host. CPU is.
+# - So set small CPU requests in test workloads (for example 50m to 200m).
+# - Each node runs its own kubelet and system pods. More nodes give no more CPU; they use more of it.
+# - Two workers let you test scheduling across nodes. Check `nproc` on the host:
+#   with 4 CPU threads or fewer, remove one worker line below.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  # The Kubernetes API is reachable only from the host itself.
+  apiServerAddress: "127.0.0.1"
+nodes:
+  - role: control-plane
+  - role: worker
+  - role: worker

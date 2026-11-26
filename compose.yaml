@@ -1,0 +1,25 @@
+# Portainer CE server. It manages the host Docker (via docker.sock)
+# and the kind cluster (via the Portainer agent inside the cluster).
+name: portainer-kind
+
+services:
+  portainer:
+    image: portainer/portainer-ce:${PORTAINER_VERSION:?set PORTAINER_VERSION in .env}
+    restart: unless-stopped
+    # PORTAINER_SETUP_TOKEN and AGENT_SECRET. scripts/up.sh creates this file.
+    env_file: secrets/portainer.env
+    ports:
+      - "${PORTAINER_HTTPS_PORT:-9443}:9443"
+    volumes:
+      - portainer_data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - kind
+
+volumes:
+  portainer_data:
+
+networks:
+  # Created by kind. Portainer reaches the agent at <cluster>-control-plane:30778.
+  kind:
+    external: true
