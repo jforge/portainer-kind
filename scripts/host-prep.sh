@@ -14,7 +14,39 @@ grep -qw avx2 /proc/cpuinfo || echo "WARNING: this CPU has no AVX2. Debian and U
 
 echo "==> base packages"
 apt-get update -q
-apt-get install -y -q ca-certificates curl python3 gnupg
+apt-get install -y -q ca-certificates curl python3 gnupg procps
+
+# install_bin NAME VERSION URL SHA256_URL VERSION_CMD...: download, check the checksum, install to /usr/local/bin.
+install_bin() {
+  local name=$1 version=$2 url=$3 sum_url=$4 tmp
+  shift 4
+  if command -v "$name" >/dev/null && "$@" 2>/dev/null | grep -q "$version"; then
+    echo "==> $name $version already installed"
+    return
+  fi
+  echo "==> $name $version"
+  tmp=$(mktemp)
+  curl -fsSL -o "$tmp" "$url"
+  echo "$(curl -fsSL "$sum_url" | awk '{print $1}')  $tmp" | sha256sum -c --quiet
+  install -m 0755 "$tmp" "/usr/local/bin/$name"
+  rm -f "$tmp"
+}
+install_bin kind "$KIND_VERSION" \
+  "https://kind.sigs.k8s.io/dl/$KIND_VERSION/kind-linux-$ARCH" \
+  "https://kind.sigs.k8s.io/dl/$KIND_VERSION/kind-linux-$ARCH.sha256sum" \
+  kind version
+install_bin kubectl "$KUBECTL_VERSION" \
+  "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/$ARCH/kubectl" \
+  "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/$ARCH/kubectl.sha256" \
+  kubectl version --client
+
+echo "==> inotify limits (needed for clusters with more than one node)"
+mkdir -p /etc/sysctl.d
+cat > /etc/sysctl.d/99-kind.conf <<'EOF'
+fs.inotify.max_user_watches = 524288
+fs.inotify.max_user_instances = 512
+EOF
+sysctl -q --system || echo "WARNING: sysctl --system failed. The limits apply after the next reboot."
 
 echo "==> Docker Engine (official Docker repository)"
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
@@ -32,39 +64,13 @@ if [ ! -f /etc/docker/daemon.json ]; then
   printf '{\n  "log-driver": "json-file",\n  "log-opts": { "max-size": "50m", "max-file": "3" }\n}\n' > /etc/docker/daemon.json
   systemctl restart docker 2>/dev/null || true
 fi
-systemctl enable --now docker
+systemctl enable --now docker || echo "WARNING: could not enable or start the Docker service. Check: systemctl status docker"
 if [ -n "${SUDO_USER:-}" ] && ! id -nG "$SUDO_USER" | grep -qw docker; then
   usermod -aG docker "$SUDO_USER"
   echo "    $SUDO_USER was added to the group 'docker'. Log out and log in again."
 fi
 
-# install_bin NAME VERSION URL SHA256_URL: download, check the checksum, install to /usr/local/bin.
-install_bin() {
-  local name=$1 version=$2 url=$3 sum_url=$4 tmp
-  if command -v "$name" >/dev/null && "$name" version 2>/dev/null | grep -q "$version"; then
-    echo "==> $name $version already installed"
-    return
-  fi
-  echo "==> $name $version"
-  tmp=$(mktemp)
-  curl -fsSL -o "$tmp" "$url"
-  echo "$(curl -fsSL "$sum_url" | awk '{print $1}')  $tmp" | sha256sum -c --quiet
-  install -m 0755 "$tmp" "/usr/local/bin/$name"
-  rm -f "$tmp"
-}
-install_bin kind "$KIND_VERSION" \
-  "https://kind.sigs.k8s.io/dl/$KIND_VERSION/kind-linux-$ARCH" \
-  "https://kind.sigs.k8s.io/dl/$KIND_VERSION/kind-linux-$ARCH.sha256sum"
-install_bin kubectl "$KUBECTL_VERSION" \
-  "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/$ARCH/kubectl" \
-  "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/$ARCH/kubectl.sha256"
-
-echo "==> inotify limits (needed for clusters with more than one node)"
-cat > /etc/sysctl.d/99-kind.conf <<'EOF'
-fs.inotify.max_user_watches = 524288
-fs.inotify.max_user_instances = 512
-EOF
-sysctl -q --system
-
 echo "==> done"
-docker --version; kind version; kubectl version --client | head -1
+docker --version || true
+kind version
+kubectl version --client

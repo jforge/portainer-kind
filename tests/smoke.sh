@@ -15,8 +15,19 @@ done
 [ "$status" = 1 ] || die "FAIL: environment $CLUSTER_NAME (id $id) has Status=$status, expected 1"
 echo "PASS: environment $CLUSTER_NAME (id $id) Status=1"
 
-nodes=$(api "$API/endpoints/$id/kubernetes/api/v1/nodes" | py '" ".join(n["metadata"]["name"] for n in d["items"])')
-count=$(echo "$nodes" | wc -w | tr -d ' ')
-want=$(grep -c -- '- role:' kind/cluster.yaml)
-[ "$count" = "$want" ] || die "FAIL: expected $want nodes (kind/cluster.yaml), got $count: $nodes"
+# The real gate: list the nodes through Portainer and the agent. Retry for about 60 s.
+want=$(grep -cE '^[[:space:]]*- role:' kind/cluster.yaml)
+for _ in $(seq 1 30); do
+  body=$(api "$API/endpoints/$id/kubernetes/api/v1/nodes")
+  nodes=$(printf '%s' "$body" | python3 -c '
+import json, sys
+try:
+    print(" ".join(n["metadata"]["name"] for n in json.load(sys.stdin)["items"]))
+except Exception:
+    pass')
+  count=$(echo "$nodes" | wc -w | tr -d ' ')
+  [ "$count" = "$want" ] && break
+  sleep 2
+done
+[ "$count" = "$want" ] || die "FAIL: expected $want nodes (kind/cluster.yaml), got $count. Last answer: $(printf '%s' "$body" | head -c 300)"
 echo "PASS: $count nodes through Portainer: $nodes"

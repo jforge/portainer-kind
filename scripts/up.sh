@@ -51,29 +51,35 @@ docker compose up -d
 wait_api
 
 # 5. Admin user (or restore). 204 = admin exists, 404 = new instance.
-init_admin() {
-  [ "$(auth_body | http_code -X POST "$API/users/admin/init" -H "X-Setup-Token: $PORTAINER_SETUP_TOKEN" -H 'Content-Type: application/json' -d @-)" = 200 ]
-}
-restore_backup() {
-  [ "$(http_code -X POST "$API/restore" -H "X-Setup-Token: $PORTAINER_SETUP_TOKEN" -F "file=@$RESTORE" --form-string "password=${BACKUP_PASSWORD:-}")" = 200 ]
+# setup_call URL CURL_ARGS...: POST with the setup token. Sets CODE and BODY.
+setup_call() {
+  local url=$1; shift
+  BODY=$(curl -sk -w '\n%{http_code}' -X POST "$url" -H "X-Setup-Token: $PORTAINER_SETUP_TOKEN" "$@")
+  CODE=${BODY##*$'\n'}
+  BODY=${BODY%$'\n'*}
 }
 if [ "$(http_code "$API/users/admin/check")" = 204 ]; then
   [ -z "$RESTORE" ] || die "Portainer already has data. Restore needs an empty volume: run scripts/down.sh --purge first."
   log "admin user exists"
 else
-  if [ -n "$RESTORE" ]; then step=restore_backup; else step=init_admin; fi
-  if ! $step; then
-    # A new Portainer refuses the first setup 5 minutes after start. A restart opens the window again.
-    log "first setup refused (5-minute timeout?). Restarting Portainer and trying again."
+  # A new Portainer refuses the first setup 5 minutes after its start. A restart opens the window again.
+  started=$(docker inspect -f '{{.State.StartedAt}}' "$(docker compose ps -q portainer)")
+  age=$(python3 -c 'import sys,datetime as d; t=d.datetime.fromisoformat(sys.argv[1][:19]+"+00:00"); print(int((d.datetime.now(d.timezone.utc)-t).total_seconds()))' "$started")
+  if [ "$age" -gt 240 ]; then
+    log "Portainer runs for ${age} s without setup. Restarting it to open the 5-minute setup window."
     docker compose restart portainer >/dev/null
     wait_api
-    $step || die "$step failed. See: docker compose logs portainer"
   fi
   if [ -n "$RESTORE" ]; then
+    setup_call "$API/restore" -F "file=@$RESTORE" --form-string "password=${BACKUP_PASSWORD:-}"
+    log "restore: HTTP $CODE $BODY"
+    [ "$CODE" = 200 ] || die "restore refused: wrong BACKUP_PASSWORD, bad file, or the 5-minute setup window. See: docker compose logs portainer"
     log "backup restored. Waiting for Portainer to restart."
     sleep 10
     wait_api
   else
+    setup_call "$API/users/admin/init" -H 'Content-Type: application/json' -d @<(auth_body)
+    [ "$CODE" = 200 ] || die "admin init refused: HTTP $CODE $BODY. See: docker compose logs portainer"
     log "admin user '$ADMIN_USER' created"
   fi
 fi
