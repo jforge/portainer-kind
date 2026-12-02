@@ -1,5 +1,5 @@
 # Example Kubernetes application for the kind environment. It has no namespace on purpose:
-# - INTERNAL: Portainer > kind environment > Create from manifest, namespace demo-internal.
+# - INTERNAL: Portainer > kind environment > Create from code > Manifest, namespace demo-internal.
 # - EXTERNAL: kubectl -n demo-external apply -f examples/k8s/whoami.yaml
 apiVersion: apps/v1
 kind: Deployment

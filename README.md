@@ -13,6 +13,7 @@ Documents:
 
 - This README: setup and operation of the host.
 - [User guide](docs/user-guide.md): environments, internal and external stacks, Kubernetes apps, kubeconfig files.
+- [Migration guide](docs/migration-guide.md): replace a running Portainer and keep its stacks.
 - [Run locally on a laptop](#run-locally-on-a-laptop): the short way on macOS or a Linux desktop.
 
 ## Contents
@@ -279,11 +280,14 @@ Set small CPU requests in your workloads (for example `50m` to `200m`). The host
 What a backup contains:
 
 - Portainer users, teams, settings, environments, stacks and registries.
+- The files of the stacks created in Portainer (compose files, Kubernetes manifests).
+- The TLS certificate of the UI and the keys of the instance.
 
 What a backup does **not** contain:
 
 - Workloads in the kind cluster.
-- Containers and volumes on the host Docker.
+- Containers, named volumes and bind-mount files on the host Docker.
+- External stacks (started with the `docker compose` CLI).
 
 ### Backup
 
@@ -299,10 +303,11 @@ scripts/backup.sh
 
 A restore works only on a **new, empty** Portainer, during its first setup.
 
-1. Stop everything and delete the Portainer data:
+1. Remove only Portainer and its data. The kind cluster and all other containers keep running:
    ```
-   scripts/down.sh --purge
+   docker compose down -v
    ```
+   Do not use `scripts/down.sh --purge` for a restore. It also deletes the kind cluster.
 2. Write the admin password **from the backup** into `secrets/admin-password`. The 12-character rule does not apply here.
 3. If the admin user in the backup is not `admin`, set `ADMIN_USER=<name>` in `.env`.
 4. Restore:
@@ -314,44 +319,14 @@ A restore works only on a **new, empty** Portainer, during its first setup.
 
 ## 6. Migration from the old Portainer on 192.168.10.22
 
-You have two options:
+The full process is in the [Migration guide](docs/migration-guide.md). Short version:
 
-- **Option A: restore the old backup.** You keep users, settings, stacks and registries.
-- **Option B: fresh start.** You start with an empty Portainer. You add users and settings again by hand.
-
-The backup holds the Portainer configuration only. It does not move containers, volumes or workloads.
-Move those separately, if you need them.
-
-### Before you start
-
-1. Open the old Portainer at `https://192.168.10.22:9443`.
-2. Read the version in the footer of the UI (bottom left).
-3. Check the version rule:
-   - Restore works when the old version is the **same or older** than the new version (2.45.4).
-   - A backup from a newer version cannot be restored into an older version.
-   - Very old versions (1.x, early 2.x) may need an update of the old Portainer first. Update it to a recent 2.x version, then make the backup.
-
-### Option A: restore the old backup
-
-1. In the old Portainer, go to **Settings** > **General** > **Backup Portainer** (in some versions: **Settings** > **Backup configuration**).
-2. Download the backup. Set a password if you want.
-3. Copy the file to the new host, for example to `backups/old-22.tar.gz`.
-4. Do the steps in [Restore](#restore) with this file. Use the admin password of the **old** Portainer.
-5. Log in to the new Portainer.
-6. Clean up after the restore:
-   - The old local environment (URL `unix:///var/run/docker.sock`) now shows the Docker of the **new** host, not of `192.168.10.22`.
-   - Old stacks from `192.168.10.22` are listed, but they have no containers here. Deploy them again, or remove them.
-   - `scripts/up.sh` adds an environment named `local` if no environment has this name. If the old local environment had another name (for example `primary`), you now have two environments for the same Docker. Remove the duplicate `local`.
-   - Old environments that point to other hosts or old agents may be offline. Remove them in **Environments**, or change their URL.
-   - `scripts/up.sh` also adds the `CLUSTER_NAME` environment if it is missing.
-   - Containers, volumes and workloads on `192.168.10.22` are not in the backup. Move them separately, if you need them.
-7. Stop the old Portainer only after the new one works.
-
-### Option B: fresh start
-
-1. Do the [first setup](#3-first-setup-on-the-host).
-2. Add users, teams and registries again in the UI.
-3. Stop the old Portainer.
+- Portainer only manages containers. When you stop Portainer, all stacks keep running.
+- A Portainer backup moves users, settings, environments and the stack files. It does not move containers or volume data.
+- **Same host (recommended for 192.168.10.22):** stop the old Portainer, restore its backup into the new one. The stacks keep running and keep full control. The old container stays as the way back.
+- **New host:** restore the backup, then copy the volume data and start each stack again.
+- **Old Portainer without a backup function:** copy its data volume into the new volume (cold copy).
+- Always do a dry run on a laptop first. It tests the version jump.
 
 ## 7. Update Portainer
 
@@ -466,5 +441,6 @@ kubectl -n portainer logs deploy/portainer-agent
 | `tests/stacks.sh` | Stack test: internal and external stacks in both environments |
 | `examples/` | Example Docker compose files and Kubernetes manifest for the user guide |
 | `docs/user-guide.md` | User guide |
+| `docs/migration-guide.md` | Migration guide: replace a running Portainer |
 | `secrets/` | Created by the scripts. Not in git. |
 | `kubeconfig/` | Created by `scripts/kubeconfig.sh`. Not in git. |
