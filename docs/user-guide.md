@@ -29,7 +29,7 @@ Versions in this guide: Portainer CE 2.45.4 (LTS), kind v0.33.0, Kubernetes v1.3
   - In a Kubernetes environment, the file is a manifest (YAML).
 - **Internal stack.** You create it in Portainer.
   - Portainer stores the file.
-  - Portainer can edit, redeploy, stop, start and delete it.
+  - Portainer can edit, redeploy and delete it. Docker stacks can also be stopped and started.
 - **External stack.** Somebody started it outside Portainer.
   - Docker: with `docker compose up` on the host.
   - Kubernetes: with `kubectl apply`.
@@ -39,7 +39,7 @@ Versions in this guide: Portainer CE 2.45.4 (LTS), kind v0.33.0, Kubernetes v1.3
 |---|---|---|
 | Created with | Portainer UI or Portainer API | `docker compose` CLI or `kubectl` |
 | File stored in Portainer | yes | no |
-| Shown in Portainer | yes, full control | Docker: yes, "Limited" control. Kubernetes: yes, marked "External" |
+| Shown in Portainer | yes, control "Total" | Docker: yes, control "Limited". Kubernetes: the apps are marked "External" |
 | Edit the file in Portainer | yes | no |
 | Logs, console, restart of containers | yes | yes |
 | Delete | in Portainer | with the same tool that created it |
@@ -76,8 +76,8 @@ A stack always belongs to exactly one environment.
 
 1. Open **Stacks** > `whoami-internal`.
 2. Tab **Editor**: change the file, then click **Update the stack**.
-3. Buttons **Stop** and **Start**: stop or start all containers of the stack.
-4. Button **Delete**: removes the stack and its containers.
+3. Buttons **Stop this stack** and **Start this stack**: stop or start all containers of the stack.
+4. Button **Delete this stack**: removes the stack and its containers.
    - Named volumes stay. Delete them in **Volumes** if you do not need them.
 
 ### 3.3 External stack (docker compose on the host)
@@ -87,7 +87,7 @@ A stack always belongs to exactly one environment.
    docker compose -p whoami-external -f examples/docker/external-stack.compose.yaml up -d
    ```
 2. Open the environment `local` > **Stacks**.
-3. `whoami-external` is in the list with the control **Limited**.
+3. `whoami-external` is in the list with the control **Limited**. You cannot select it in the list.
 4. What you can do in Portainer:
    - see the containers of the stack,
    - read logs, open a console, restart or stop a container.
@@ -115,15 +115,15 @@ Notes:
 
 1. Open the environment `<CLUSTER_NAME>`.
 2. Go to **Namespaces** > **Add with form**. Create the namespace `demo-internal`.
-3. Click **Create from manifest** (top right).
+3. Click **Create from code** > **Manifest** (top right).
 4. Namespace: `demo-internal`.
-5. Name: `whoami-k8s`.
-6. Build method: **Web editor**.
+5. Stack: `whoami-k8s`. (The row "Name" is not a field. Portainer uses the names in the manifest.)
+6. Deploy from: **Web editor**.
 7. Paste the content of `examples/k8s/whoami.yaml`.
 8. Click **Deploy**.
 9. Check:
    - **Applications** shows `whoami` in `demo-internal`.
-   - **Stacks** shows `whoami-k8s`.
+   - **Applications** > tab **Stacks** shows `whoami-k8s`.
 
 ### 4.2 External app (kubectl)
 
@@ -150,10 +150,12 @@ kubectl -n demo-internal port-forward svc/whoami 8080:80
 
 Then open `http://localhost:8080` on the host.
 
+Use the direct kubeconfig (`.kubeconfig`) for port forwards. Portainer 2.45.4 has a known issue: port forwards through the Portainer kubeconfig can fail.
+
 ### 4.4 kubectl in the browser
 
 1. Open the environment `<CLUSTER_NAME>`.
-2. Click **kubectl shell** in the top bar.
+2. Click **kubectl shell** at the top of the left menu.
 3. A shell with `kubectl` opens. It uses the rights of your Portainer user.
 
 Note: since Portainer 2.45.4 this shell has no `curl`.
@@ -192,9 +194,11 @@ Details:
 - The Portainer file uses the address that you used to reach Portainer.
   - If `PORTAINER_BIND` is the LAN IP, the file contains the LAN IP. Then it also works from other machines.
   - The file skips the TLS check, because Portainer uses a self-signed certificate.
-- The token in the Portainer file does **not expire** by default (Portainer setting "Kubeconfig expiry" = no expiry).
-  - Set an expiry in Portainer **Settings** if other people get the file.
-- You can also download a kubeconfig in the Portainer UI: **Home** > **Kubeconfig**.
+- The token in the Portainer file does **not expire** by default.
+  - The setting is in **Administration** > **Settings** > **General**, panel **Kubernetes settings**, field **Kubeconfig expiry** (1 day, 7 days, 30 days, 1 year, No expiry).
+  - Set an expiry if other people get the file.
+  - Portainer reads the expiry only when it creates the token. After a change, run `scripts/kubeconfig.sh` again. Old files keep a token that never expires.
+- You can also download a kubeconfig in the Portainer UI: **Home** > **Kubeconfig**. The button works only over HTTPS (port 9443).
 - Both files are passwords. Do not commit them. `.gitignore` excludes `kubeconfig/`.
 - After `scripts/down.sh` and `scripts/up.sh` the cluster is new. Run `scripts/kubeconfig.sh` again.
 
@@ -203,11 +207,12 @@ Details:
 You can add more environments to the same Portainer, for example another Docker host.
 This repo does not automate it and did not test it. The steps follow the Portainer docs.
 
-1. In Portainer: **Environments** > **Add environment** > **Docker Standalone** > **Agent**.
-2. Portainer shows a `docker run` command for the agent. Run it on the other host.
-   - Use the same version as the server: `portainer/agent:2.45.4`.
-   - Add `-e AGENT_SECRET=<value>` with the value from `secrets/portainer.env`. The server only talks to agents with the same secret.
-3. Enter the address `<other host>:9001` and click **Connect**.
+1. In Portainer: **Administration** > **Environments** > **Add environment**.
+2. Select **Docker Standalone**, click **Start Wizard**, open the tab **Agent**.
+3. Portainer shows a `docker run` command for the agent. Run it on the other host.
+   - The command already has the agent version of the server (`portainer/agent:2.45.4`).
+   - The command already has `-e AGENT_SECRET=...`. Check that it is there. The agent accepts only a Portainer server with the same secret.
+4. Enter a **Name** and the **Environment address** `<other host>:9001`, then click **Connect**.
 
 Stacks never move between environments by themselves. To move a stack:
 
