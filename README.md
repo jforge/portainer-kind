@@ -120,6 +120,8 @@ The same scripts work on macOS with Docker Desktop, and on a Linux desktop. `scr
    tests/ports.sh
    ```
    If port 80 or 443 is in use on the laptop, set other `INGRESS_HTTP_PORT` and `INGRESS_HTTPS_PORT` in `.env` first.
+   JetBrains IDEs (IntelliJ, PyCharm) listen on ports 30000-30003. Then set `NODEPORT_FIRST=30040` in `.env` first.
+   Check for busy ports: `for p in $(seq 30000 30019); do nc -z 127.0.0.1 $p && echo busy $p; done`.
 5. Write the kubeconfig files: `scripts/kubeconfig.sh` (see [User guide, section 5](docs/user-guide.md#5-kubeconfig-files)).
 6. Open `https://localhost:9443`. User `admin`, password in `secrets/admin-password`.
 

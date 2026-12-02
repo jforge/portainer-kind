@@ -133,6 +133,7 @@ Use a Docker stack in the environment `local` (see [User guide, section 3](user-
    - The block must be inside 30000-32767.
    - Keep it inside **30000-30085**. Kubernetes keeps this lower band for explicit node ports. It gives random node ports (for Services without `nodePort`) from the upper part first. So a random port does not take a port of your block.
    - It must not include 30778 (Portainer agent). `scripts/up.sh` refuses such a block.
+   - Every port of the block must be free on the host. On a laptop, JetBrains IDEs use 30000-30003. There, use for example `NODEPORT_FIRST=30040`.
    - `NODEPORT_COUNT=0` means no block.
 2. Recreate the cluster:
    ```
