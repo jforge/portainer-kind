@@ -1,13 +1,19 @@
 # Portainer with a local kind cluster
 
-This repo sets up Portainer Community Edition (CE) on one Linux host.
-Portainer manages two things:
+This repo sets up Portainer Community Edition (CE) on one Linux host, or locally on a laptop.
+Portainer is the single entry point. It manages two environments:
 
-- the Docker Engine of the host (environment `local`), and
+- the Docker Engine of the host (environment `local`): Docker stacks, containers, volumes, and
 - a local Kubernetes cluster made with kind (environment `portainer-kind` by default; the name is `CLUSTER_NAME` in `.env`).
 
 The kind cluster is for Kubernetes test workloads.
 This setup replaces the old Portainer on `192.168.10.22`.
+
+Documents:
+
+- This README: setup and operation of the host.
+- [User guide](docs/user-guide.md): environments, internal and external stacks, Kubernetes apps, kubeconfig files.
+- [Run locally on a laptop](#run-locally-on-a-laptop): the short way on macOS or a Linux desktop.
 
 ## Contents
 
@@ -86,12 +92,33 @@ Software (`scripts/host-prep.sh` installs all of it):
 | Portainer CE server and agent | 2.45.4 (LTS), set in `.env` |
 | Kubernetes in kind | v1.37.0, set in `.env` |
 
+### Run locally on a laptop
+
+The same scripts work on macOS with Docker Desktop, and on a Linux desktop. `scripts/host-prep.sh` is for Debian and Ubuntu servers only.
+
+1. Install Docker Desktop. Give it at least 4 CPUs and 6 GB memory (Settings > Resources).
+2. Install kind and kubectl. On macOS: `brew install kind kubectl`.
+3. Get the repo and go into it:
+   ```
+   git clone https://github.com/jforge/portainer-kind.git ~/portainer-kind
+   cd ~/portainer-kind
+   ```
+4. Start everything and check it:
+   ```
+   cp .env.example .env
+   scripts/up.sh
+   tests/smoke.sh
+   tests/stacks.sh
+   ```
+5. Write the kubeconfig files: `scripts/kubeconfig.sh` (see [User guide, section 5](docs/user-guide.md#5-kubeconfig-files)).
+6. Open `https://localhost:9443`. User `admin`, password in `secrets/admin-password`.
+
 ## 3. First setup on the host
 
 1. Get the repo into a folder that your user owns, for example `~/portainer-kind`. Use one of these two ways:
-   - With git, on the host:
+   - With git, on the host. The repo is private, so you need a GitHub login with access (for example `gh auth login`, then `gh repo clone jforge/portainer-kind ~/portainer-kind`):
      ```
-     git clone <repo-url> ~/portainer-kind
+     git clone https://github.com/jforge/portainer-kind.git ~/portainer-kind
      ```
    - With scp, from your laptop (run this on the laptop):
      ```
@@ -231,6 +258,7 @@ Set small CPU requests in your workloads (for example `50m` to `200m`). The host
 
 ### Get a kubeconfig for kubectl
 
+- To hand out the kubeconfig as a file, run `scripts/kubeconfig.sh`. It writes two files into `kubeconfig/`: one direct to kind, one through Portainer. See [User guide, section 5](docs/user-guide.md#5-kubeconfig-files).
 - The scripts write the cluster credentials to `.kubeconfig` in this folder.
 - They do not change `~/.kube/config`.
 - The scripts print `Set kubectl context to "kind-<name>"`. This message is about `.kubeconfig` in the repo folder only. Your `~/.kube/config` stays the same.
@@ -416,6 +444,7 @@ kubectl -n portainer logs deploy/portainer-agent
 - **Agent secret.** `secrets/portainer.env` also holds `AGENT_SECRET`. The agent accepts only a Portainer server with the same secret.
 - **Kubernetes API.** The kind API server listens on `127.0.0.1` only. It is not reachable from the network.
 - **Agent NodePort.** Port 30778 is open only inside the Docker network `kind`. kind does not publish it on the host.
+- **kubeconfig files** in `kubeconfig/` are credentials. The direct file has the cluster-admin certificate. The Portainer file has an admin token that does not expire by default. Mode `600`, not in git.
 - **Backups** contain Portainer settings and secrets (for example registry passwords). Use `BACKUP_PASSWORD` and store the files in a safe place.
 
 ## 11. Files
@@ -431,6 +460,11 @@ kubectl -n portainer logs deploy/portainer-agent
 | `scripts/down.sh` | Stop Portainer, delete the cluster |
 | `scripts/status.sh` | Show the state |
 | `scripts/backup.sh` | Portainer backup to `backups/` |
+| `scripts/kubeconfig.sh` | Write kubeconfig files to `kubeconfig/` |
 | `scripts/lib.sh` | Shared functions for the scripts |
 | `tests/smoke.sh` | Smoke test |
+| `tests/stacks.sh` | Stack test: internal and external stacks in both environments |
+| `examples/` | Example Docker compose files and Kubernetes manifest for the user guide |
+| `docs/user-guide.md` | User guide |
 | `secrets/` | Created by the scripts. Not in git. |
+| `kubeconfig/` | Created by `scripts/kubeconfig.sh`. Not in git. |

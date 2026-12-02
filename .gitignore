@@ -2,3 +2,4 @@
 .kubeconfig
 backups/
 secrets/
+kubeconfig/

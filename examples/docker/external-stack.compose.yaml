@@ -1,0 +1,10 @@
+# Example of an EXTERNAL stack: you start it on the host with the docker compose CLI.
+#   docker compose -p whoami-external -f examples/docker/external-stack.compose.yaml up -d
+# Portainer shows it in the Stacks list with "Limited" control:
+# you can see and manage its containers, but Portainer does not have the compose file.
+services:
+  web:
+    image: traefik/whoami:v1.11.0
+    restart: unless-stopped
+    ports:
+      - "18082:80"

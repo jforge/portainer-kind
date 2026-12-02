@@ -1,0 +1,8 @@
+# Example of an INTERNAL stack: you create it in Portainer (Stacks > Add stack).
+# Portainer stores this file and can edit, stop, start and delete the stack.
+services:
+  web:
+    image: traefik/whoami:v1.11.0
+    restart: unless-stopped
+    ports:
+      - "18081:80"

@@ -1,0 +1,233 @@
+# User guide: Portainer as the entry point
+
+This guide is for daily work after the setup.
+The setup itself is in the [README](../README.md).
+
+Versions in this guide: Portainer CE 2.45.4 (LTS), kind v0.33.0, Kubernetes v1.37.0.
+
+## Contents
+
+1. [Words you need](#1-words-you-need)
+2. [Open Portainer and pick an environment](#2-open-portainer-and-pick-an-environment)
+3. [Docker stacks in the environment local](#3-docker-stacks-in-the-environment-local)
+4. [Kubernetes apps in the kind environment](#4-kubernetes-apps-in-the-kind-environment)
+5. [kubeconfig files](#5-kubeconfig-files)
+6. [More environments](#6-more-environments)
+7. [Automatic check](#7-automatic-check)
+
+## 1. Words you need
+
+- **Environment.** One system that Portainer manages. This setup has two environments:
+
+  | Environment | Type | What it manages |
+  |---|---|---|
+  | `local` | Docker Standalone (Docker socket) | the Docker Engine of the host |
+  | `<CLUSTER_NAME>` (default `portainer-kind`) | Kubernetes (Portainer agent) | the kind cluster |
+
+- **Stack.** A group of containers or Kubernetes objects that you deploy together from one file.
+  - In a Docker environment, the file is a compose file.
+  - In a Kubernetes environment, the file is a manifest (YAML).
+- **Internal stack.** You create it in Portainer.
+  - Portainer stores the file.
+  - Portainer can edit, redeploy, stop, start and delete it.
+- **External stack.** Somebody started it outside Portainer.
+  - Docker: with `docker compose up` on the host.
+  - Kubernetes: with `kubectl apply`.
+  - Portainer still shows it, but it does not have the file.
+
+| | Internal stack | External stack |
+|---|---|---|
+| Created with | Portainer UI or Portainer API | `docker compose` CLI or `kubectl` |
+| File stored in Portainer | yes | no |
+| Shown in Portainer | yes, full control | Docker: yes, "Limited" control. Kubernetes: yes, marked "External" |
+| Edit the file in Portainer | yes | no |
+| Logs, console, restart of containers | yes | yes |
+| Delete | in Portainer | with the same tool that created it |
+
+Rule of thumb:
+
+- Use internal stacks for things that you want to manage in Portainer.
+- External stacks are fine for short tests from scripts or CI.
+
+## 2. Open Portainer and pick an environment
+
+1. Open `https://<host>:9443` (on a laptop: `https://localhost:9443`).
+2. Accept the certificate warning. Portainer uses a self-signed certificate.
+3. Log in as `admin`. The password is in `secrets/admin-password`.
+4. The **Home** page lists the environments.
+5. Click an environment. The left menu changes to the tools of that environment.
+
+Every environment has its own list of stacks.
+A stack always belongs to exactly one environment.
+
+## 3. Docker stacks in the environment local
+
+### 3.1 Create an internal stack
+
+1. Open the environment `local`.
+2. Go to **Stacks** > **Add stack**.
+3. Name: `whoami-internal`.
+4. Build method: **Web editor**.
+5. Paste the content of `examples/docker/internal-stack.compose.yaml`.
+6. Click **Deploy the stack**.
+7. Check: open `http://<host>:18081`. The page shows the container name and its IP addresses.
+
+### 3.2 Change, stop and delete an internal stack
+
+1. Open **Stacks** > `whoami-internal`.
+2. Tab **Editor**: change the file, then click **Update the stack**.
+3. Buttons **Stop** and **Start**: stop or start all containers of the stack.
+4. Button **Delete**: removes the stack and its containers.
+   - Named volumes stay. Delete them in **Volumes** if you do not need them.
+
+### 3.3 External stack (docker compose on the host)
+
+1. Start it on the host, in the repo folder:
+   ```
+   docker compose -p whoami-external -f examples/docker/external-stack.compose.yaml up -d
+   ```
+2. Open the environment `local` > **Stacks**.
+3. `whoami-external` is in the list with the control **Limited**.
+4. What you can do in Portainer:
+   - see the containers of the stack,
+   - read logs, open a console, restart or stop a container.
+5. What you cannot do in Portainer:
+   - see or edit the compose file,
+   - redeploy the stack.
+6. Remove it with the same tool:
+   ```
+   docker compose -p whoami-external -f examples/docker/external-stack.compose.yaml down
+   ```
+
+To move an external stack under full Portainer control:
+
+1. Stop it with `docker compose ... down`.
+2. Create it again as an internal stack (section 3.1) with the same compose file.
+
+Notes:
+
+- Each stack needs a unique name. Docker uses the name as the compose project name.
+- The kind nodes (`<CLUSTER_NAME>-control-plane`, `<CLUSTER_NAME>-worker`) and Portainer itself are also containers in `local`. Do not stop or delete them there.
+
+## 4. Kubernetes apps in the kind environment
+
+### 4.1 Create an internal app (Kubernetes stack)
+
+1. Open the environment `<CLUSTER_NAME>`.
+2. Go to **Namespaces** > **Add with form**. Create the namespace `demo-internal`.
+3. Click **Create from manifest** (top right).
+4. Namespace: `demo-internal`.
+5. Name: `whoami-k8s`.
+6. Build method: **Web editor**.
+7. Paste the content of `examples/k8s/whoami.yaml`.
+8. Click **Deploy**.
+9. Check:
+   - **Applications** shows `whoami` in `demo-internal`.
+   - **Stacks** shows `whoami-k8s`.
+
+### 4.2 External app (kubectl)
+
+1. On the host, in the repo folder:
+   ```
+   export KUBECONFIG=$PWD/.kubeconfig
+   kubectl create namespace demo-external
+   kubectl -n demo-external apply -f examples/k8s/whoami.yaml
+   ```
+2. In Portainer, **Applications** shows `whoami` in `demo-external`. Portainer marks it as **External**.
+3. Remove it with kubectl:
+   ```
+   kubectl delete namespace demo-external
+   ```
+
+### 4.3 Reach an app
+
+kind does not publish NodePorts on the host. Use a port forward:
+
+```
+export KUBECONFIG=$PWD/.kubeconfig
+kubectl -n demo-internal port-forward svc/whoami 8080:80
+```
+
+Then open `http://localhost:8080` on the host.
+
+### 4.4 kubectl in the browser
+
+1. Open the environment `<CLUSTER_NAME>`.
+2. Click **kubectl shell** in the top bar.
+3. A shell with `kubectl` opens. It uses the rights of your Portainer user.
+
+Note: since Portainer 2.45.4 this shell has no `curl`.
+
+### 4.5 Tips for test workloads
+
+- Set small CPU requests (for example `10m` to `200m`). The host has few CPUs.
+- Use one namespace per test. Delete the namespace when the test is done.
+- The storage class `standard` (kind local-path) stores volumes on the node container. They are lost when the cluster is deleted.
+
+## 5. kubeconfig files
+
+Write the files:
+
+```
+scripts/kubeconfig.sh            # writes into kubeconfig/
+scripts/kubeconfig.sh <folder>   # writes into another folder
+```
+
+You get two files (mode `600`):
+
+| File | Server | Rights | Use it when |
+|---|---|---|---|
+| `<CLUSTER_NAME>-direct.yaml` | kind API server, `https://127.0.0.1:<port>` | cluster-admin certificate | you work on the host and need full admin rights |
+| `<CLUSTER_NAME>-portainer.yaml` | Portainer, `https://<host>:9443/api/endpoints/<id>/kubernetes` | the Portainer user (admin) | you want Portainer as the single entry point |
+
+Use a file:
+
+```
+kubectl --kubeconfig kubeconfig/<CLUSTER_NAME>-portainer.yaml get nodes
+```
+
+Details:
+
+- The direct file works only on the host. The kind API server listens on `127.0.0.1`.
+- The Portainer file uses the address that you used to reach Portainer.
+  - If `PORTAINER_BIND` is the LAN IP, the file contains the LAN IP. Then it also works from other machines.
+  - The file skips the TLS check, because Portainer uses a self-signed certificate.
+- The token in the Portainer file does **not expire** by default (Portainer setting "Kubeconfig expiry" = no expiry).
+  - Set an expiry in Portainer **Settings** if other people get the file.
+- You can also download a kubeconfig in the Portainer UI: **Home** > **Kubeconfig**.
+- Both files are passwords. Do not commit them. `.gitignore` excludes `kubeconfig/`.
+- After `scripts/down.sh` and `scripts/up.sh` the cluster is new. Run `scripts/kubeconfig.sh` again.
+
+## 6. More environments
+
+You can add more environments to the same Portainer, for example another Docker host.
+This repo does not automate it and did not test it. The steps follow the Portainer docs.
+
+1. In Portainer: **Environments** > **Add environment** > **Docker Standalone** > **Agent**.
+2. Portainer shows a `docker run` command for the agent. Run it on the other host.
+   - Use the same version as the server: `portainer/agent:2.45.4`.
+   - Add `-e AGENT_SECRET=<value>` with the value from `secrets/portainer.env`. The server only talks to agents with the same secret.
+3. Enter the address `<other host>:9001` and click **Connect**.
+
+Stacks never move between environments by themselves. To move a stack:
+
+1. Copy its file (tab **Editor** of the stack).
+2. Create a new stack with this file in the other environment.
+3. Delete the old stack.
+
+## 7. Automatic check
+
+`tests/stacks.sh` checks the four cases of this guide through the Portainer API:
+
+1. internal Docker stack in `local`,
+2. external Docker stack in `local`,
+3. internal Kubernetes app in the kind environment,
+4. external Kubernetes app in the kind environment.
+
+```
+tests/stacks.sh                 # deploy, check, remove
+KEEP=1 tests/stacks.sh          # deploy, check, keep (to look at them in the UI)
+tests/stacks.sh --remove        # remove the kept examples
+```
+
+Each line starts with `PASS` or `FAIL`. The exit code is 0 only when all checks pass.
