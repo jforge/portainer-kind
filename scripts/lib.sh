@@ -20,6 +20,7 @@ ADMIN_PASSWORD_FILE=${ADMIN_PASSWORD_FILE:-secrets/admin-password}
 ADMIN_USER=${ADMIN_USER:-admin}
 # kind/cluster.yaml uses these (scripts/up.sh fills in ${...}), so they are exported.
 export PORTAINER_BIND=${PORTAINER_BIND:-0.0.0.0} INGRESS_HTTP_PORT=${INGRESS_HTTP_PORT:-80} INGRESS_HTTPS_PORT=${INGRESS_HTTPS_PORT:-443}
+export NODEPORT_FIRST=${NODEPORT_FIRST:-30000} NODEPORT_COUNT=${NODEPORT_COUNT:-20}
 CONTOUR_VERSION=${CONTOUR_VERSION:-v1.33.8}
 # Talk to the address Portainer listens on. 0.0.0.0 means "all addresses", so localhost works.
 API_HOST=${PORTAINER_BIND:-0.0.0.0}

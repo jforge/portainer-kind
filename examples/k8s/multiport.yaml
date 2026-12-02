@@ -1,0 +1,67 @@
+# Example: one app with 2 TCP ports and 1 UDP port, published through the NodePort block.
+# The nodePort values must be inside the block of .env (default NODEPORT_FIRST=30000, NODEPORT_COUNT=20).
+# The host port is the same number: http://<host>:30000, http://<host>:30001, udp <host>:30002.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: multiport
+  labels:
+    app: multiport
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: multiport
+  template:
+    metadata:
+      labels:
+        app: multiport
+    spec:
+      containers:
+        - name: web
+          image: traefik/whoami:v1.11.0
+          args: ["--port", "8080"]
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}
+        - name: admin
+          image: traefik/whoami:v1.11.0
+          args: ["--port", "9090"]
+          ports:
+            - containerPort: 9090
+              protocol: TCP
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}
+        - name: udp-echo
+          image: alpine/socat:1.8.0.3
+          # Sends every UDP datagram back to its sender.
+          args: ["-v", "UDP4-RECVFROM:5000,fork", "EXEC:cat"]
+          ports:
+            - containerPort: 5000
+              protocol: UDP
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: multiport
+spec:
+  type: NodePort
+  selector:
+    app: multiport
+  ports:
+    - name: web
+      protocol: TCP
+      port: 8080
+      targetPort: 8080
+      nodePort: 30000
+    - name: admin
+      protocol: TCP
+      port: 9090
+      targetPort: 9090
+      nodePort: 30001
+    - name: udp-echo
+      protocol: UDP
+      port: 5000
+      targetPort: 5000
+      nodePort: 30002

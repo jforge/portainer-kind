@@ -27,11 +27,14 @@ if kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
   kind export kubeconfig --name "$CLUSTER_NAME" >/dev/null
   [ -n "$(docker port "${CLUSTER_NAME}-worker" 80/tcp 2>/dev/null)" ] ||
     log "WARNING: this cluster has no ingress port mappings. To add them: scripts/down.sh, then scripts/up.sh (deletes the cluster workloads)."
+  [ "$NODEPORT_COUNT" = 0 ] || [ -n "$(docker port "${CLUSTER_NAME}-worker" "${NODEPORT_FIRST}/udp" 2>/dev/null)" ] ||
+    log "WARNING: this cluster has no NodePort block ${NODEPORT_FIRST}+${NODEPORT_COUNT}. To add it: scripts/down.sh, then scripts/up.sh (deletes the cluster workloads)."
 else
-  log "creating kind cluster $CLUSTER_NAME (ingress on host ports $INGRESS_HTTP_PORT and $INGRESS_HTTPS_PORT)"
-  # Fill in ${...} in kind/cluster.yaml from the exported settings.
+  log "creating kind cluster $CLUSTER_NAME (ingress on host ports $INGRESS_HTTP_PORT/$INGRESS_HTTPS_PORT, NodePort block $NODEPORT_FIRST+$NODEPORT_COUNT TCP and UDP)"
+  # kind/render.py fills in ${...} and adds the NodePort block mappings.
+  python3 -I kind/render.py kind/cluster.yaml >/dev/null || die "kind/cluster.yaml: invalid settings (see the message above)."
   kind create cluster --name "$CLUSTER_NAME" --image "$KIND_NODE_IMAGE" --wait 180s \
-    --config <(python3 -c 'import os,sys; print(os.path.expandvars(open(sys.argv[1]).read()))' kind/cluster.yaml)
+    --config <(python3 -I kind/render.py kind/cluster.yaml)
 fi
 
 # 2. Portainer agent in the cluster

@@ -14,6 +14,7 @@ Documents:
 - This README: setup and operation of the host.
 - [User guide](docs/user-guide.md): environments, internal and external stacks, Kubernetes apps, kubeconfig files.
 - [Migration guide](docs/migration-guide.md): replace a running Portainer and keep its stacks.
+- [Guideline: expose services](docs/exposing-services.md): HTTP with Ingress, any TCP or UDP port with the NodePort block.
 - [Run locally on a laptop](#run-locally-on-a-laptop): the short way on macOS or a Linux desktop.
 
 ## Contents
@@ -59,6 +60,7 @@ Documents:
 - The Portainer agent runs inside the cluster (`k8s/`).
 - The server talks to the agent over the Docker network `kind`.
 - An ingress controller (Contour, IngressClass `contour`) exposes Kubernetes services on host ports 80 and 443. See [User guide, 4.6](docs/user-guide.md#46-expose-a-service-with-ingress).
+- A block of NodePorts (default 30000-30019) is published on the host for TCP and UDP. See the [guideline](docs/exposing-services.md).
 - The scripts in `scripts/` do all steps. You do not need to click in the UI for the setup.
 
 ## 2. Requirements
@@ -72,6 +74,7 @@ Host:
 - 2 CPUs and 64 GB RAM (the planned host).
 - Free TCP port 9443, or another port that you set in `.env`.
 - Free TCP ports 80 and 443 for Ingress, or other ports that you set in `.env` (`INGRESS_HTTP_PORT`, `INGRESS_HTTPS_PORT`).
+- Free TCP and UDP ports 30000-30019 for the NodePort block, or another block that you set in `.env` (`NODEPORT_FIRST`, `NODEPORT_COUNT`).
 - Internet access to Docker Hub, `download.docker.com`, `dl.k8s.io` and `kind.sigs.k8s.io`.
 - A user with `sudo` rights.
 
@@ -114,6 +117,7 @@ The same scripts work on macOS with Docker Desktop, and on a Linux desktop. `scr
    tests/smoke.sh
    tests/stacks.sh
    tests/ingress.sh
+   tests/ports.sh
    ```
    If port 80 or 443 is in use on the laptop, set other `INGRESS_HTTP_PORT` and `INGRESS_HTTPS_PORT` in `.env` first.
 5. Write the kubeconfig files: `scripts/kubeconfig.sh` (see [User guide, section 5](docs/user-guide.md#5-kubeconfig-files)).
@@ -425,6 +429,7 @@ kubectl -n portainer logs deploy/portainer-agent
 - **Kubernetes API.** The kind API server listens on `127.0.0.1` only. It is not reachable from the network.
 - **Agent NodePort.** Port 30778 is open only inside the Docker network `kind`. kind does not publish it on the host.
 - **Ingress ports.** Ports 80 and 443 are open on all interfaces by default. Every Ingress in the cluster is reachable from the LAN. Set `PORTAINER_BIND` to limit them, and see [Limit access to the UI port](#limit-access-to-the-ui-port) for the firewall.
+- **NodePort block.** Ports 30000-30019 (TCP and UDP) are open on all interfaces by default, even when no service uses them. See the [guideline, section 9](docs/exposing-services.md#9-security).
 - **kubeconfig files** in `kubeconfig/` are credentials. The direct file has the cluster-admin certificate. The Portainer file has an admin token that does not expire by default. Mode `600`, not in git.
 - **Backups** contain Portainer settings and secrets (for example registry passwords). Use `BACKUP_PASSWORD` and store the files in a safe place.
 
@@ -435,6 +440,7 @@ kubectl -n portainer logs deploy/portainer-agent
 | `compose.yaml` | Portainer server container |
 | `.env.example` | Settings template (copy to `.env`) |
 | `kind/cluster.yaml` | kind cluster: 1 control-plane, 1 worker with the ingress port mappings |
+| `kind/render.py` | Fills in `kind/cluster.yaml` from `.env` and adds the NodePort block mappings |
 | `k8s/portainer-agent-<version>-nodeport.yaml` | Portainer agent manifest (copied from Portainer, unchanged) |
 | `k8s/contour-<version>.yaml` | Contour ingress controller (copied unchanged from `examples/render/contour.yaml` of the Contour release) |
 | `k8s/ingressclass-contour.yaml` | IngressClass `contour`, default class |
@@ -448,8 +454,10 @@ kubectl -n portainer logs deploy/portainer-agent
 | `tests/smoke.sh` | Smoke test |
 | `tests/stacks.sh` | Stack test: internal and external stacks in both environments |
 | `tests/ingress.sh` | Ingress test: IngressClass in Portainer, app + Ingress as Portainer stack, HTTP call |
+| `tests/ports.sh` | NodePort block test: 2 TCP ports and 1 UDP port through the host |
 | `examples/` | Example Docker compose files and Kubernetes manifest for the user guide |
 | `docs/user-guide.md` | User guide |
 | `docs/migration-guide.md` | Migration guide: replace a running Portainer |
+| `docs/exposing-services.md` | Guideline: expose services (Ingress, NodePort block, TCP, UDP) |
 | `secrets/` | Created by the scripts. Not in git. |
 | `kubeconfig/` | Created by `scripts/kubeconfig.sh`. Not in git. |

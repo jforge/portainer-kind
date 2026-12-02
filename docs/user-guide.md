@@ -141,7 +141,10 @@ Notes:
 
 ### 4.3 Reach an app
 
-For a stable address that other machines can use, add an Ingress. See [4.6](#46-expose-a-service-with-ingress).
+For a stable address that other machines can use:
+
+- HTTP and HTTPS: add an Ingress. See [4.6](#46-expose-a-service-with-ingress).
+- Any other TCP or UDP port: use a NodePort from the NodePort block. See the [guideline: expose services](exposing-services.md).
 
 For a quick test on the host, use a port forward. kind does not publish NodePorts on the host.
 

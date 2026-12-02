@@ -1,7 +1,12 @@
 # kind cluster for test workloads: 1 control-plane node and 1 worker node.
 # The cluster name and the node image come from .env (scripts/up.sh passes them).
-# scripts/up.sh also fills in the ${...} values below from .env.
+# scripts/up.sh renders this file with kind/render.py:
+# - it fills in the ${...} values from .env,
+# - it adds the NodePort block (NODEPORT_FIRST, NODEPORT_COUNT) as TCP and UDP mappings on the first worker.
 # Port mappings are set only when the cluster is created. After a change: scripts/down.sh, then scripts/up.sh.
+# A fixed well-known port (for example 502) can be added by hand below:
+#   - {containerPort: 30100, hostPort: 502, listenAddress: "${PORTAINER_BIND}", protocol: TCP}
+# Here 30100 is the nodePort of the Service. Use a nodePort outside the block and not 30778.
 #
 # Sizing for a host with 2 CPUs and 64 GB RAM:
 # - Each node is a Docker container. The nodes share the 2 CPUs. There are no CPU limits.
