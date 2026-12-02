@@ -1,5 +1,7 @@
 # kind cluster for test workloads: 1 control-plane node and 1 worker node.
 # The cluster name and the node image come from .env (scripts/up.sh passes them).
+# scripts/up.sh also fills in the ${...} values below from .env.
+# Port mappings are set only when the cluster is created. After a change: scripts/down.sh, then scripts/up.sh.
 #
 # Sizing for a host with 2 CPUs and 64 GB RAM:
 # - Each node is a Docker container. The nodes share the 2 CPUs. There are no CPU limits.
@@ -17,3 +19,15 @@ networking:
 nodes:
   - role: control-plane
   - role: worker
+    # Ingress: Contour's Envoy listens on ports 80 and 443 of the worker nodes (hostPort).
+    # These mappings publish them on the host, so Ingress hosts are reachable from the LAN.
+    # Only this first worker has the mappings. A second worker must not repeat them.
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: ${INGRESS_HTTP_PORT}
+        listenAddress: "${PORTAINER_BIND}"
+        protocol: TCP
+      - containerPort: 443
+        hostPort: ${INGRESS_HTTPS_PORT}
+        listenAddress: "${PORTAINER_BIND}"
+        protocol: TCP

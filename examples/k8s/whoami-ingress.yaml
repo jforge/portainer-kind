@@ -1,0 +1,22 @@
+# Ingress for the example service "whoami" (examples/k8s/whoami.yaml). Use it in the same namespace.
+# Host name: *.localtest.me always points to 127.0.0.1, so this works on the host itself.
+# For other machines in the LAN, use the host IP in the name, for example
+#   whoami.192.168.10.22.nip.io      (nip.io answers with the IP in the name)
+# or a DNS name of your own that points to the host.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: whoami
+spec:
+  ingressClassName: contour
+  rules:
+    - host: whoami.localtest.me
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: whoami
+                port:
+                  number: 80

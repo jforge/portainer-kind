@@ -141,7 +141,9 @@ Notes:
 
 ### 4.3 Reach an app
 
-kind does not publish NodePorts on the host. Use a port forward:
+For a stable address that other machines can use, add an Ingress. See [4.6](#46-expose-a-service-with-ingress).
+
+For a quick test on the host, use a port forward. kind does not publish NodePorts on the host.
 
 ```
 export KUBECONFIG=$PWD/.kubeconfig
@@ -165,6 +167,64 @@ Note: since Portainer 2.45.4 this shell has no `curl`.
 - Set small CPU requests (for example `10m` to `200m`). The host has few CPUs.
 - Use one namespace per test. Delete the namespace when the test is done.
 - The storage class `standard` (kind local-path) stores volumes on the node container. They are lost when the cluster is deleted.
+
+### 4.6 Expose a service with Ingress
+
+The cluster has an ingress controller: Contour with Envoy (`k8s/contour-<version>.yaml`).
+
+How a request reaches your service:
+
+```
+Browser --> http://<name>:80 on the host --> kind worker node, port 80 --> Envoy --> Service --> Pods
+```
+
+- The IngressClass is `contour`. It is the default class: an Ingress without a class gets `contour`.
+- The host ports are `INGRESS_HTTP_PORT` (default 80) and `INGRESS_HTTPS_PORT` (default 443) in `.env`.
+- `PORTAINER_BIND` also limits these ports to one host IP.
+- Envoy routes by **host name**. Every Ingress needs a name that points to the host.
+
+Host names without your own DNS:
+
+| Name | Points to | Use it |
+|---|---|---|
+| `<app>.localtest.me` | `127.0.0.1` | on the host itself (or on your laptop in local mode) |
+| `<app>.192.168.10.22.nip.io` | `192.168.10.22` | from every machine in the LAN (needs internet DNS) |
+| your own DNS name, for example `*.k8s.example.lan` | the host IP | best for a team. Ask your DNS admin for a wildcard record. |
+
+**Create an Ingress in Portainer:**
+
+1. The app needs a Service. The example `examples/k8s/whoami.yaml` has one.
+2. Open the environment `<CLUSTER_NAME>` > **Networking** > **Ingresses** > **Add with form**.
+3. Namespace: the namespace of the app, for example `demo-internal`.
+4. Ingress name: `whoami`.
+5. Ingress class: `contour`.
+6. Hostname: for example `whoami.localtest.me`.
+7. Service: `whoami`. Service port: `80`. Path type: `Prefix`. Path: `/`.
+8. Click **Create**.
+9. Open `http://whoami.localtest.me` on the host. With a port other than 80: `http://whoami.localtest.me:<INGRESS_HTTP_PORT>`.
+
+**Or with a manifest:** `examples/k8s/whoami-ingress.yaml` is the same Ingress. Deploy it together with `examples/k8s/whoami.yaml` (**Create from code** > **Manifest**), or with kubectl in the same namespace.
+
+**HTTPS:** Envoy listens on port 443 too.
+
+1. Create a TLS secret in the namespace of the app (Portainer: **ConfigMaps & Secrets**, or `kubectl create secret tls <name> --cert=... --key=...`).
+2. Select it in the Ingress form (TLS secret of the host).
+
+This repo does not create certificates.
+
+**Check the ingress setup:**
+
+```
+tests/ingress.sh               # deploys whoami + Ingress as a Portainer stack, calls it, removes it
+KEEP=1 tests/ingress.sh        # keeps it: open http://whoami.localtest.me:<INGRESS_HTTP_PORT>/
+tests/ingress.sh --remove
+```
+
+Notes:
+
+- The Service `envoy` in namespace `projectcontour` shows the external IP `<pending>`. This is expected. Traffic does not use it. It uses the host ports.
+- Port mappings are set when the cluster is created. To change the ports, or to add ingress to an older cluster: `scripts/down.sh`, then `scripts/up.sh`. This deletes the workloads in the cluster.
+- Contour also supports its own `HTTPProxy` resources and the Gateway API. This repo only sets up Ingress.
 
 ## 5. kubeconfig files
 

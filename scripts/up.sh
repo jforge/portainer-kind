@@ -15,6 +15,8 @@ fi
 
 MANIFEST="k8s/portainer-agent-${PORTAINER_VERSION}-nodeport.yaml"
 [ -f "$MANIFEST" ] || die "$MANIFEST is missing. The agent must match PORTAINER_VERSION. See README, section 'Update Portainer'."
+CONTOUR="k8s/contour-${CONTOUR_VERSION}.yaml"
+[ -f "$CONTOUR" ] || die "$CONTOUR is missing. Check CONTOUR_VERSION in .env."
 
 # 1. kind cluster
 if kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
@@ -23,9 +25,13 @@ if kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
   # shellcheck disable=SC2086
   [ -z "$stopped" ] || { log "starting stopped kind nodes"; docker start $stopped >/dev/null; }
   kind export kubeconfig --name "$CLUSTER_NAME" >/dev/null
+  [ -n "$(docker port "${CLUSTER_NAME}-worker" 80/tcp 2>/dev/null)" ] ||
+    log "WARNING: this cluster has no ingress port mappings. To add them: scripts/down.sh, then scripts/up.sh (deletes the cluster workloads)."
 else
-  log "creating kind cluster $CLUSTER_NAME"
-  kind create cluster --name "$CLUSTER_NAME" --image "$KIND_NODE_IMAGE" --config kind/cluster.yaml --wait 180s
+  log "creating kind cluster $CLUSTER_NAME (ingress on host ports $INGRESS_HTTP_PORT and $INGRESS_HTTPS_PORT)"
+  # Fill in ${...} in kind/cluster.yaml from the exported settings.
+  kind create cluster --name "$CLUSTER_NAME" --image "$KIND_NODE_IMAGE" --wait 180s \
+    --config <(python3 -c 'import os,sys; print(os.path.expandvars(open(sys.argv[1]).read()))' kind/cluster.yaml)
 fi
 
 # 2. Portainer agent in the cluster
@@ -36,6 +42,14 @@ kubectl --context "$KCTX" -n portainer create secret generic portainer-agent-sec
   --from-env-file=<(grep '^AGENT_SECRET=' "$SECRETS_ENV") --dry-run=client -o yaml | kubectl --context "$KCTX" apply -f - >/dev/null
 kubectl --context "$KCTX" -n portainer set env deploy/portainer-agent --from=secret/portainer-agent-secret >/dev/null
 kubectl --context "$KCTX" -n portainer rollout status deploy/portainer-agent --timeout=300s
+
+# 2b. Ingress controller (Contour + Envoy) and the default IngressClass "contour"
+log "applying $CONTOUR and the IngressClass contour"
+# Server-side apply: the Contour CRDs are too large for the annotation of a client-side apply.
+kubectl --context "$KCTX" apply --server-side --force-conflicts -f "$CONTOUR" >/dev/null
+kubectl --context "$KCTX" apply -f k8s/ingressclass-contour.yaml >/dev/null
+kubectl --context "$KCTX" -n projectcontour rollout status deploy/contour --timeout=300s
+kubectl --context "$KCTX" -n projectcontour rollout status ds/envoy --timeout=300s
 
 # 3. Admin password file
 if [ ! -f "$ADMIN_PASSWORD_FILE" ]; then
