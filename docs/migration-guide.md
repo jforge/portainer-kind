@@ -227,7 +227,8 @@ Old versions have no **Backup Portainer** in the UI. Use the cold copy from [sec
 
 ```
 docker compose down -v                                   # repo folder: removes only the new Portainer and its empty data
-docker volume create portainer-kind_portainer_data
+# The labels make docker compose accept the volume as its own.
+docker volume create --label com.docker.compose.project=portainer-kind --label com.docker.compose.volume=portainer_data portainer-kind_portainer_data
 docker run --rm -v portainer-kind_portainer_data:/d -v "$PWD":/b alpine:3.22 tar xzf /b/portainer-data-old.tgz -C /d
 scripts/up.sh                                            # finds the existing admin, registers missing environments
 ```

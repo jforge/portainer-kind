@@ -1,8 +1,7 @@
 # Ingress for the example service "whoami" (examples/k8s/whoami.yaml). Use it in the same namespace.
-# Host name: *.localtest.me always points to 127.0.0.1, so this works on the host itself.
-# For other machines in the LAN, use the host IP in the name, for example
-#   whoami.192.168.10.22.nip.io      (nip.io answers with the IP in the name)
-# or a DNS name of your own that points to the host.
+# Host name: change it to a name that points to the host, for example a DNS record of your own
+# or a line in /etc/hosts. Public names like *.localtest.me or *.nip.io work only if your DNS
+# allows them. See docs/user-guide.md, section 4.6.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

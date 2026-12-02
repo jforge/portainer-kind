@@ -183,13 +183,21 @@ Browser --> http://<name>:80 on the host --> kind worker node, port 80 --> Envoy
 - `PORTAINER_BIND` also limits these ports to one host IP.
 - Envoy routes by **host name**. Every Ingress needs a name that points to the host.
 
-Host names without your own DNS:
+Ways to get a host name:
 
-| Name | Points to | Use it |
+| Way | Example | Use it |
 |---|---|---|
-| `<app>.localtest.me` | `127.0.0.1` | on the host itself (or on your laptop in local mode) |
-| `<app>.192.168.10.22.nip.io` | `192.168.10.22` | from every machine in the LAN (needs internet DNS) |
-| your own DNS name, for example `*.k8s.example.lan` | the host IP | best for a team. Ask your DNS admin for a wildcard record. |
+| Your own DNS record (best) | wildcard `*.k8s.example.lan` -> `192.168.10.22` | for a team. Ask your DNS admin for a wildcard record. |
+| `/etc/hosts` on the client | `192.168.10.22 whoami.k8s.lan` (on a laptop in local mode: `127.0.0.1 whoami.localtest.me`) | for one machine. Works without any DNS. |
+| Public test names | `whoami.192.168.10.22.nip.io`, `whoami.localtest.me` | only if your DNS allows them (see below) |
+
+Public test names can fail:
+
+- Many routers and company DNS servers block public names that point to private or loopback IPv4 addresses ("DNS rebinding protection").
+- Then `nip.io` names do not resolve, and `localtest.me` resolves only to the IPv6 address `::1`.
+- The ingress ports listen on IPv4 only. So the browser gets no answer.
+- Check a name with `dig +short A <name>`. No IPv4 address in the answer: use `/etc/hosts` or your own DNS record.
+- Without any name, test with curl: `curl -H 'Host: whoami.localtest.me' http://127.0.0.1:<INGRESS_HTTP_PORT>/`.
 
 **Create an Ingress in Portainer:**
 
@@ -201,7 +209,7 @@ Host names without your own DNS:
 6. Hostname: for example `whoami.localtest.me`.
 7. Service: `whoami`. Service port: `80`. Path type: `Prefix`. Path: `/`.
 8. Click **Create**.
-9. Open `http://whoami.localtest.me` on the host. With a port other than 80: `http://whoami.localtest.me:<INGRESS_HTTP_PORT>`.
+9. Open `http://whoami.localtest.me` on the host. With a port other than 80: `http://whoami.localtest.me:<INGRESS_HTTP_PORT>`. If the page does not open, read "Public test names can fail" above.
 
 **Or with a manifest:** `examples/k8s/whoami-ingress.yaml` is the same Ingress. Deploy it together with `examples/k8s/whoami.yaml` (**Create from code** > **Manifest**), or with kubectl in the same namespace.
 
